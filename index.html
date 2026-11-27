@@ -112,16 +112,14 @@ function latLngToCoord(lat, lng) {
     const xRatio = (lng - gpsBounds.minLng) / (gpsBounds.maxLng - gpsBounds.minLng);
     const yRatio = (lat - gpsBounds.minLat) / (gpsBounds.maxLat - gpsBounds.minLat);
 
-    // 回転前のマップ座標
+    // L.CRS.Simple（Yが上向き正）に合わせて yRatio * mapHeight に変更
     const rawY = yRatio * mapHeight;
     const rawX = xRatio * mapWidth;
 
-    // 傾き角度が0ならそのまま返す
     if (!MAP_ROTATION_DEG) {
         return [rawY, rawX];
     }
 
-    // 回転補正を適用
     return rotateCoord(rawY, rawX, ROTATION_ORIGIN_Y, ROTATION_ORIGIN_X, MAP_ROTATION_DEG);
 }
 
