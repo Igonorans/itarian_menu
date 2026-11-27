@@ -1,0 +1,274 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>キャンパスマップ（ズーム連動ラベル＋GPS追尾）</title>
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+	
+	<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Zen+Kaku+Gothic+New:wght@400;700&display=swap" rel="stylesheet">
+    <style>
+        #map { width: 100%; height: 100vh; background: #f0f0f0; }
+        body { margin: 0; padding: 0; }
+
+        /* 建物名ラベルの見た目 */
+        .building-label {
+            /*background: rgba(255, 255, 255, 0.92); 
+            border: 1.5px solid #333;
+            border-radius: 6px; 
+            padding: 4px 20px;
+            font-size: 18px;
+            font-weight: bold;
+            color: #222;*/
+			background: none; 
+            border:none; 
+            border-radius: 0px; 
+            padding: 0;
+			font-family: 'Zen Kaku Gothic New', sans-serif;
+            font-size: 18px;
+            font-weight: bold;
+			text-shadow:
+        -1.5px -1.5px 0 rgba(255, 255, 255, 0.92),
+         1.5px -1.5px 0 rgba(255, 255, 255, 0.92),
+        -1.5px  1.5px 0 rgba(255, 255, 255, 0.92),
+         1.5px  1.5px 0 rgba(255, 255, 255, 0.92),
+         0 2px 6px rgba(255, 255, 255, 0.85);
+            color: #6E4F46 !important;
+            white-space: nowrap;
+            box-shadow: 0 2px 6px rgba(0, 0, 0, 0.15);
+            pointer-events: none; /* ラベルがクリックやドラッグの邪魔をしないようにする */
+            transform: translate(-50%, -50%); /* 中心座標を基準に中央揃え */
+        }
+    </style>
+</head>
+<body>
+
+    <div id="map"></div>
+
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+    <script>
+        const mapWidth = 3000;
+        const mapHeight = 2000;
+        const worldBounds = [[0, 0], [mapHeight, mapWidth]];
+
+        // 建物名を表示し始めるズーム倍率のしきい値
+        const LABEL_MIN_ZOOM = -1;
+
+        // ==========================================
+        // マップ初期化（移動範囲の制限を組み込み）
+        // ==========================================
+        const map = L.map('map', {
+            crs: L.CRS.Simple,
+            minZoom: -2,
+            maxZoom: 3,
+            maxBounds: worldBounds,     // 動かせる範囲をマップ領域内に制限
+            maxBoundsViscosity: 1.0     // 端で弾力なくピタッと止める
+        });
+
+        map.fitBounds(worldBounds);
+        
+
+        // ==========================================
+        // 1. GPS（緯度・経度）とマップ座標のキャリブレーション設定
+        //    ※ 実際のキャンパスの四隅の緯度・経度に合わせて書き換えてください
+        // ==========================================
+        
+
+        // ==========================================
+// 1. GPSキャリブレーション＋回転補正設定
+// ==========================================
+const gpsBounds = {
+            minLat: 36.24982474270764+0.00205, // 南端の緯度, 36.25455693767717, 137.97536087705112
+            maxLat: 36.25455693767717+0.00205, // 北端の緯度36.24982474270764, 137.98192421598404
+            minLng: 137.97536087705112+0.00035, // 西端の経度, 
+            maxLng: 137.98192421598404+0.00035  // 東端の経度
+        };
+
+// マップの傾き角度（度）。まずは -15 〜 15 程度で実際のマップに合わせて調整
+const MAP_ROTATION_DEG = 8;
+
+// 回転の中心（デフォルトはマップ中央）
+const ROTATION_ORIGIN_Y = mapHeight / 2;
+const ROTATION_ORIGIN_X = mapWidth / 2;
+
+function rotateCoord(y, x, originY, originX, angleDeg) {
+    const rad = (angleDeg * Math.PI) / 180;
+    const cos = Math.cos(rad);
+    const sin = Math.sin(rad);
+
+    const dy = y - originY;
+    const dx = x - originX;
+
+    // Leaflet座標系（Yが上向き正、Xが右向き正）での回転式
+    const rotY = dy * cos - dx * sin;
+    const rotX = dy * sin + dx * cos;
+
+    return [originY + rotY, originX + rotX];
+}
+
+function latLngToCoord(lat, lng) {
+    const xRatio = (lng - gpsBounds.minLng) / (gpsBounds.maxLng - gpsBounds.minLng);
+    const yRatio = (lat - gpsBounds.minLat) / (gpsBounds.maxLat - gpsBounds.minLat);
+
+    // 回転前のマップ座標
+    const rawY = (1 - yRatio) * mapHeight;
+    const rawX = xRatio * mapWidth;
+
+    // 傾き角度が0ならそのまま返す
+    if (!MAP_ROTATION_DEG) {
+        return [rawY, rawX];
+    }
+
+    // 回転補正を適用
+    return rotateCoord(rawY, rawX, ROTATION_ORIGIN_Y, ROTATION_ORIGIN_X, MAP_ROTATION_DEG);
+}
+
+        // ==========================================
+        // 2. 配置するオブジェクトのデータ配列
+        //    bounds は [[下Y, 左X], [上Y, 右X]]
+        // ==========================================
+        //-------------道路とか名前無いやつ------------
+        const map_subObjects = [
+            {
+				image:"Union.svg",
+				bounds:[[-1,811.78],[1944.21,2746]],
+			}
+        ];
+        map_subObjects.forEach((obj_sub) => {
+        L.imageOverlay(obj_sub.image, obj_sub.bounds).addTo(map);
+        });
+        
+        //-------------建物--------------------
+        const mapObjects = [
+            {
+                name: "第一講義棟",
+                image: "daiichi-kougitou.svg",
+                bounds: [[757.33,1479.48],[1083,1993.78]],
+                description: "いろんな教室企画開催中！"
+            },
+			{
+				name:"第二講義棟",
+				image:"daini-kougitou.svg",
+				bounds:[[1190.9,1654.31],[1274.68,1975.65]],
+				description:"いろんな教室企画開催中！"
+			},
+            {
+                name: "あずみホール",
+                image: "azumi.svg",
+                bounds: [[1260.32,1451.04],[1481.1,1589.17]],
+                description: "ライブ開催中"
+            },
+            {
+                name: "図書館",
+                image: "library.svg",
+                bounds: [[962.11,1110.87],[1246.25,1329.71]],
+                description: ""
+            },
+			{
+				name:"理学部棟",
+				image:"rigakubu.svg",
+				bounds: [[467.19,969.75],[888.17,1536.12]],
+				description:""
+			}
+        ];
+
+        // ズーム倍率に応じて表示・非表示を切り替えるラベル群を保持
+        const buildingLabels = [];
+
+        mapObjects.forEach((obj) => {
+            const overlay = L.imageOverlay(obj.image, obj.bounds, {
+                interactive: true
+            }).addTo(map);
+
+            overlay.bindPopup(`<b>${obj.name}</b><br>${obj.description}`);
+
+            // bounds [[下Y, 左X], [上Y, 右X]] から中心座標 [Y, X] を算出
+            const [[bottomY, leftX], [topY, rightX]] = obj.bounds;
+            const centerY = (bottomY + topY) / 2;
+            const centerX = (leftX + rightX) / 2;
+
+            // 建物名ラベルマーカーを作成
+            const labelIcon = L.divIcon({
+                className: 'custom-label-wrapper',
+                html: `<div class="building-label">${obj.name}</div>`,
+                iconSize: [0, 0] // CSSの transform: translate(-50%, -50%) で中央寄せするため0指定
+            });
+
+            const labelMarker = L.marker([centerY, centerX], {
+                icon: labelIcon,
+                interactive: false
+            });
+
+            buildingLabels.push(labelMarker);
+        });
+
+        // ==========================================
+        // 3. ズーム倍率に応じた建物名ラベルの表示切替
+        // ==========================================
+        function updateLabelsVisibility() {
+            const currentZoom = map.getZoom();
+            const shouldShow = currentZoom >= LABEL_MIN_ZOOM;
+
+            buildingLabels.forEach((label) => {
+                const isOnMap = map.hasLayer(label);
+                if (shouldShow && !isOnMap) {
+                    label.addTo(map);
+                } else if (!shouldShow && isOnMap) {
+                    map.removeLayer(label);
+                }
+            });
+        }
+
+        // ズーム変更時に更新＆初期状態も反映
+        map.on('zoomend', updateLabelsVisibility);
+        updateLabelsVisibility();
+
+        // ==========================================
+        // 4. GPSによるリアルタイム現在地追尾
+        // ==========================================
+        let userMarker = null;
+
+        if ("geolocation" in navigator) {
+            navigator.geolocation.watchPosition(
+                (position) => {
+                    const lat = position.coords.latitude;
+                    const lng = position.coords.longitude;
+                    const mapPos = latLngToCoord(lat, lng);
+
+                    const isInside =
+                        mapPos[0] >= 0 && mapPos[0] <= mapHeight &&
+                        mapPos[1] >= 0 && mapPos[1] <= mapWidth;
+
+                    if (isInside) {
+                        if (userMarker) {
+                            userMarker.setLatLng(mapPos);
+                        } else {
+                            userMarker = L.circleMarker(mapPos, {
+                                radius: 10,
+                                fillColor: "#007bff",
+                                color: "#ffffff",
+                                weight: 3,
+                                opacity: 1,
+                                fillOpacity: 0.9
+                            }).addTo(map).bindPopup("あなたの現在地");
+                        }
+                        userMarker.bringToFront();
+                    }
+                },
+                (error) => {
+                    console.warn("GPS取得エラー:", error.message);
+                },
+                {
+                    enableHighAccuracy: true,
+                    maximumAge: 0,
+                    timeout: 10000
+                }
+            );
+        } else {
+            console.warn("このブラウザはGeolocation APIに対応していません");
+        }
+    </script>
+</body>
+</html>
